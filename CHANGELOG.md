@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7
+
+- Preserve order while compacting in-memory tuple indexes for single and batch deletion. Userset reads now filter the existing bucket without an intermediate copy.
+- Make CLI options unambiguous: unknown options, missing values and repeated valued options report usage errors; accept `--name=value`, the `--` separator and `-h`. Select exactly one context source if providing context.
+- Point to the failing JSON tuple index or physical text line, reject empty JSON condition names, accept an initial UTF-8 BOM when loading models and tuples, and refuse multi-document YAML tuple files rather than silently reading only the first document.
+- Parse each language-transformer fixture input once and distinguish errors in DSL, JSON syntax and JSON model loading. See the [verification and measurement scope](docs/evidence/maintenance-v027.md).
+
 ## 0.2.6
 
 ### Behavior change

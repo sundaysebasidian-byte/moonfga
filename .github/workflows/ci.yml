@@ -180,6 +180,9 @@ jobs:
           moon run cmd/main -- test examples/basic/store.fga.yaml
           moon run cmd/main -- test examples/abac/store.fga.yaml
 
+      - name: CLI argument and import contracts
+        run: python3 scripts/test-cli.py
+
   conformance:
     name: upstream conformance
     runs-on: ubuntu-latest

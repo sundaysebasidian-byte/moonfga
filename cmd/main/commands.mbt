@@ -21,6 +21,10 @@ fn usage() -> String {
     #|                 [--contextual <file>]
     #|  moonfga test <store.fga.yaml>
     #|
+    #|Use -h or --help for this screen. Valued options also accept --key=value.
+    #|Use -- before a literal path that starts with --. For query context,
+    #|select either --context <json> or --context-file <file>.
+    #|
     #|Tuple files accept JSON (`[{"object":...}]`), YAML (`tuples:`),
     #|or one `object#relation@user` per line.
   )

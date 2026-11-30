@@ -27,6 +27,8 @@ pub fn tuple_from_json(value : Json) -> Tuple raise FgaError {
     None | Some(Null) => None
     Some(Object(c)) => {
       let name = match c.get("name") {
+        Some(String("")) =>
+          raise tuple_invalid("tuple condition name cannot be empty")
         Some(String(s)) => s
         _ => raise tuple_invalid("tuple condition 'name' must be a string")
       }
@@ -47,8 +49,15 @@ pub fn tuples_from_json(value : Json?) -> Array[Tuple] raise FgaError {
     None | Some(Null) => []
     Some(Array(items)) => {
       let out : Array[Tuple] = []
-      for item in items {
-        out.push(tuple_from_json(item))
+      for i = 0; i < items.length(); i = i + 1 {
+        let tuple = tuple_from_json(items[i]) catch {
+          FgaError(..) as err =>
+            raise fail(
+              error_code(err),
+              "tuple #" + (i + 1).to_string() + ": " + error_message(err),
+            )
+        }
+        out.push(tuple)
       }
       out
     }
@@ -128,12 +137,22 @@ pub fn tuple_from_string(raw : String) -> Tuple raise FgaError {
 /// Reads one tuple per line, ignoring blank lines and `#` comments.
 pub fn tuples_from_text(source : String) -> Array[Tuple] raise FgaError {
   let out : Array[Tuple] = []
-  for line in source.split("\n") {
+  let normalized = match source.strip_prefix("\u{feff}") {
+    Some(body) => body.to_owned()
+    None => source
+  }
+  let mut line_num = 0
+  for line in normalized.split("\n") {
+    line_num += 1
     let trimmed = line.trim().to_owned()
     if trimmed == "" || trimmed.has_prefix("#") {
       continue
     }
-    out.push(tuple_from_string(trimmed))
+    let tuple = tuple_from_string(trimmed) catch {
+      FgaError(..) as err =>
+        raise fail_at(error_code(err), error_message(err), line_num, 1)
+    }
+    out.push(tuple)
   }
   out
 }

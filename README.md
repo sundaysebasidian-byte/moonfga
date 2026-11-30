@@ -38,12 +38,12 @@ Playground 就是同一个引擎编译成 JS 在浏览器里跑。
 
 | 面 | 对应 | 说明 |
 | --- | --- | --- |
-| 默认分支 | `main`，模块版本 `0.2.6` | 持续维护的源码，不等于已发布包 |
-| Git 标签 | [`v0.2.6`](https://github.com/sundaysebasidian-byte/moonfga/tree/v0.2.6)（[`7774450`](https://github.com/sundaysebasidian-byte/moonfga/commit/7774450bdd775d3bbb850891f2cee46b4a89e892)） | 固定的源码快照 |
-| Mooncakes | [`sundaysebasidian-byte/moonfga@0.2.6`](https://mooncakes.io/docs/sundaysebasidian-byte/moonfga@0.2.6/) | 已发布，安装命令见下文 |
+| 当前源码 | 模块版本 `0.2.7` | [本轮改动与验证](docs/evidence/maintenance-v027.md)；源码版本、Git 标签和包仓库分别核对 |
+| Git 标签 | [GitHub 标签](https://github.com/sundaysebasidian-byte/moonfga/tags) | 固定的源码快照 |
+| Mooncakes | [包页面与版本列表](https://mooncakes.io/docs/sundaysebasidian-byte/moonfga/) | 安装前确认所需版本已发布；用下方命令安装已知的 `0.2.6` |
 | Pages | `main` 的独立构建 | [`pages.yml`](.github/workflows/pages.yml) 记录部署，不能用它判定包版本 |
 
-测试与性能数字以各自链接中的记录为准，不是对 Mooncakes `0.2.6` 安装包的重新验收。
+测试与性能数字以各自链接中的记录为准，不是对 Mooncakes 安装包的重新验收。
 
 ### 历史复现：`0.1.1`
 

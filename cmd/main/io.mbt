@@ -49,6 +49,18 @@ fn tuples_from_value(value : Json) -> Array[@fga.Tuple] raise @fga.FgaError {
 ///|
 fn load_tuples_file(path : String) -> Array[@fga.Tuple] raise @fga.FgaError {
   let source = read_text(path)
+  let source = match source.strip_prefix("\u{feff}") {
+    Some(body) => body.to_owned()
+    None => source
+  }
+  parse_tuples_document(source, path)
+}
+
+///|
+fn parse_tuples_document(
+  source : String,
+  path : String,
+) -> Array[@fga.Tuple] raise @fga.FgaError {
   let trimmed = source.trim()
   if trimmed == "" {
     return []
@@ -70,10 +82,10 @@ fn load_tuples_file(path : String) -> Array[@fga.Tuple] raise @fga.FgaError {
           "usage: invalid YAML tuples in " + path,
         )
     }
-    if documents.length() == 0 {
-      []
-    } else {
-      tuples_from_value(documents[0].to_json())
+    match documents {
+      [] => []
+      [doc] => tuples_from_value(doc.to_json())
+      _ => raise usage_error("expected one YAML tuple document in " + path)
     }
   } else {
     @fga.tuples_from_text(source)
@@ -92,33 +104,27 @@ fn load_optional_tuples(
 }
 
 ///|
-fn parse_context_text(text : String) -> Map[String, Json] raise @fga.FgaError {
-  let parsed = @json.parse(text) catch {
-    _ =>
-      raise @fga.fail(
-        @fga.ERR_VALIDATION,
-        "usage: --context must be a JSON object",
-      )
-  }
+fn parse_context_text(
+  text : String,
+  source : String,
+) -> Map[String, Json] raise @fga.FgaError {
+  let message = source + " must contain a JSON object"
+  let parsed = @json.parse(text) catch { _ => raise usage_error(message) }
   match parsed {
     Object(m) => m
-    _ =>
-      raise @fga.fail(
-        @fga.ERR_VALIDATION,
-        "usage: --context must be a JSON object",
-      )
+    _ => raise usage_error(message)
   }
 }
 
 ///|
 fn load_context(args : CliArgs) -> Map[String, Json] raise @fga.FgaError {
-  match flag_value(args, "--context") {
-    Some(text) => parse_context_text(text)
-    None =>
-      match flag_value(args, "--context-file") {
-        Some(path) => parse_context_text(read_text(path))
-        None => Map([])
-      }
+  match (flag_value(args, "--context"), flag_value(args, "--context-file")) {
+    (Some(_), Some(_)) =>
+      raise usage_error("use only one of --context and --context-file")
+    (Some(text), None) => parse_context_text(text, "--context")
+    (None, Some(path)) =>
+      parse_context_text(read_text(path), "--context-file " + path)
+    (None, None) => Map([])
   }
 }
 

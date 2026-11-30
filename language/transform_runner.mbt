@@ -51,23 +51,47 @@ fn run_case(directory : String, name : String) -> TransformCaseResult {
         error: @fga.error_message(err),
       }
   }
-  let dsl_to_json = try {
-    let model = @dsl.parse_model(source)
-    let encoded = @model.model_to_json(model)
-    let expected = @json.parse(json_source) catch {
-      _ => raise transform_error("fixture JSON is invalid")
-    }
-    @model.json_eq(encoded, expected)
-  } catch {
-    @fga.FgaError(..) => false
+  compare_fixture(name, source, json_source)
+}
+
+///|
+fn fixture_parse_error(
+  name : String,
+  input : String,
+  message : String,
+  dsl_to_json~ : Bool = false,
+) -> TransformCaseResult {
+  { name, dsl_to_json, json_to_model: false, error: input + ": " + message, }
+}
+
+///|
+fn compare_fixture(
+  name : String,
+  source : String,
+  json_source : String,
+) -> TransformCaseResult {
+  let from_dsl = @dsl.parse_model(source) catch {
+    @fga.FgaError(..) as err =>
+      return fixture_parse_error(name, "DSL input", @fga.format_error(err))
   }
-  let json_to_model = try {
-    let from_dsl = @dsl.parse_model(source)
-    let from_json = @model.json_to_model(json_source)
-    @model.model_eq(from_dsl, from_json)
-  } catch {
-    @fga.FgaError(..) => false
+  let expected = @json.parse(json_source) catch {
+    _ => return fixture_parse_error(name, "JSON input", "invalid JSON")
   }
+  let encoded = @model.model_to_json(from_dsl) catch {
+    @fga.FgaError(..) as err =>
+      return fixture_parse_error(name, "DSL encoding", @fga.format_error(err))
+  }
+  let dsl_to_json = @model.json_eq(encoded, expected)
+  let from_json = @model.model_from_json(expected) catch {
+    @fga.FgaError(..) as err =>
+      return fixture_parse_error(
+        name,
+        "JSON model",
+        @fga.format_error(err),
+        dsl_to_json~,
+      )
+  }
+  let json_to_model = @model.model_eq(from_dsl, from_json)
   let error = if dsl_to_json && json_to_model {
     ""
   } else {

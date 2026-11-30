@@ -50,23 +50,13 @@ fn push_index(
 ///|
 fn remove_index(
   index : Map[String, Array[@fga.Tuple]],
-  key : String,
-  tuple : @fga.Tuple,
+  bucket_key : String,
+  tuple_key : String,
 ) -> Unit {
-  match index.get(key) {
-    None => ()
-    Some(bucket) => {
-      let kept : Array[@fga.Tuple] = []
-      for t in bucket {
-        if t.key() != tuple.key() {
-          kept.push(t)
-        }
-      }
-      if kept.length() == 0 {
-        index.remove(key)
-      } else {
-        index[key] = kept
-      }
+  if index.get(bucket_key) is Some(bucket) {
+    bucket.retain(fn(t) { t.key() != tuple_key })
+    if bucket.is_empty() {
+      index.remove(bucket_key)
     }
   }
 }
@@ -125,16 +115,11 @@ pub fn MemoryStore::delete(self : MemoryStore, tuple : @fga.Tuple) -> Bool {
   if remaining == 0 {
     self.object_counts.remove(tuple.object)
     let type_name = @fga.object_type(tuple.object)
-    match self.objects_by_type.get(type_name) {
-      Some(objects) => {
-        let kept = objects.filter(fn(o) { o != tuple.object })
-        if kept.is_empty() {
-          self.objects_by_type.remove(type_name)
-        } else {
-          self.objects_by_type[type_name] = kept
-        }
+    if self.objects_by_type.get(type_name) is Some(objects) {
+      objects.retain(fn(o) { o != tuple.object })
+      if objects.is_empty() {
+        self.objects_by_type.remove(type_name)
       }
-      None => ()
     }
   } else {
     self.object_counts[tuple.object] = remaining
@@ -142,32 +127,77 @@ pub fn MemoryStore::delete(self : MemoryStore, tuple : @fga.Tuple) -> Bool {
   remove_index(
     self.by_object,
     object_index_key(tuple.object, tuple.relation),
-    tuple,
+    key,
   )
-  remove_index(self.by_user, tuple.user, tuple)
-  let kept : Array[@fga.Tuple] = []
-  for t in self.tuples {
-    if t.key() != key {
-      kept.push(t)
-    }
-  }
-  self.tuples.clear()
-  self.tuples.append(kept)
+  remove_index(self.by_user, tuple.user, key)
+  self.tuples.retain(fn(t) { t.key() != key })
   true
 }
 
 ///|
-/// Deletes exact tuples, returning the number removed.
+fn[A] retain_touched_buckets(
+  index : Map[String, Array[A]],
+  touched : Map[String, Unit],
+  keep : (A) -> Bool,
+) -> Unit {
+  for key in touched.keys() {
+    if index.get(key) is Some(bucket) {
+      bucket.retain(keep)
+      if bucket.is_empty() {
+        index.remove(key)
+      }
+    }
+  }
+}
+
+///|
+/// Deletes exact tuples, returning the number removed. Compact the ordered
+/// tuple list and each affected index bucket once, regardless of batch size.
 pub fn MemoryStore::delete_all(
   self : MemoryStore,
   tuples : Array[@fga.Tuple],
 ) -> Int32 {
-  let mut removed = 0
+  if tuples.length() == 1 {
+    return if self.delete(tuples[0]) { 1 } else { 0 }
+  }
+  let requested : Map[String, Unit] = Map([])
   for t in tuples {
-    if self.delete(t) {
-      removed = removed + 1
+    let key = t.key()
+    if self.keys.contains(key) {
+      requested[key] = ()
     }
   }
+  if requested.is_empty() {
+    return 0
+  }
+  let by_object : Map[String, Unit] = Map([])
+  let by_user : Map[String, Unit] = Map([])
+  let empty_types : Map[String, Unit] = Map([])
+  let mut removed = 0
+  self.tuples.retain(fn(t) {
+    let key = t.key()
+    if !requested.contains(key) {
+      return true
+    }
+    self.keys.remove(key)
+    removed += 1
+    by_object[object_index_key(t.object, t.relation)] = ()
+    by_user[t.user] = ()
+    let remaining = self.object_counts[t.object] - 1
+    if remaining == 0 {
+      self.object_counts.remove(t.object)
+      empty_types[@fga.object_type(t.object)] = ()
+    } else {
+      self.object_counts[t.object] = remaining
+    }
+    false
+  })
+  let keep = fn(t : @fga.Tuple) { !requested.contains(t.key()) }
+  retain_touched_buckets(self.by_object, by_object, keep)
+  retain_touched_buckets(self.by_user, by_user, keep)
+  retain_touched_buckets(self.objects_by_type, empty_types, fn(o) {
+    self.object_counts.contains(o)
+  })
   removed
 }
 
@@ -204,14 +234,11 @@ pub fn MemoryStore::read_userset(
   relation : String,
 ) -> Array[@fga.Tuple] {
   let out : Array[@fga.Tuple] = []
-  for t in self.read(object, relation) {
-    match @fga.parse_user_ref(t.user) {
-      Some(r) =>
-        match r.relation {
-          Some(_) => out.push(t)
-          None => ()
-        }
-      None => ()
+  if self.by_object.get(object_index_key(object, relation)) is Some(bucket) {
+    for t in bucket {
+      if @fga.parse_user_ref(t.user) is Some({ relation: Some(_), .. }) {
+        out.push(t)
+      }
     }
   }
   out

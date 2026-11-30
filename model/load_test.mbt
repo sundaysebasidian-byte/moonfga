@@ -46,3 +46,12 @@ test "json export lists metadata for computed relations" {
   }
   inspect(@model.json_eq(@model.model_to_json(model), expected), content="true")
 }
+
+///|
+test "model source strips leading UTF-8 BOM before sniffing DSL or JSON" {
+  let plain = @model.model_from_source(demo_dsl())
+  for source in [demo_dsl(), demo_json()] {
+    let marked = @model.model_from_source("\u{feff}" + source)
+    assert_true(@model.model_eq(plain, marked))
+  }
+}
