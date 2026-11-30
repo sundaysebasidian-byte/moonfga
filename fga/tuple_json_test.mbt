@@ -71,3 +71,55 @@ test "reject malformed tuple text" {
   }
   inspect(rejected, content="true")
 }
+
+///|
+test "malformed JSON tuple identifies its one-based index" {
+  let items = @json.parse(
+    "[{\"object\":\"doc:a\",\"relation\":\"read\",\"user\":\"user:anne\"},null]",
+  )
+  let message = try {
+    ignore(@fga.tuples_from_json(Some(items)))
+    ""
+  } catch {
+    @fga.FgaError(..) as err => @fga.error_message(err)
+  }
+  assert_eq(message, "tuple #2: tuple must be a JSON object")
+}
+
+///|
+test "JSON condition name must not be empty" {
+  let value = @json.parse(
+    "{\"object\":\"doc:a\",\"relation\":\"read\",\"user\":\"user:anne\",\"condition\":{\"name\":\"\"}}",
+  )
+  let message = try {
+    ignore(@fga.tuple_from_json(value))
+    ""
+  } catch {
+    @fga.FgaError(..) as err => @fga.error_message(err)
+  }
+  assert_eq(message, "tuple condition name cannot be empty")
+}
+
+///|
+test "text tuple diagnostics point to physical line after comments and blanks" {
+  let message = try {
+    ignore(
+      @fga.tuples_from_text(
+        "# heading\r\n\r\ndoc:a#read@user:anne\r\nbroken\r\n",
+      ),
+    )
+    ""
+  } catch {
+    @fga.FgaError(..) as err => @fga.format_error(err)
+  }
+  assert_true(message.has_prefix("E2000 at 4:1:"))
+}
+
+///|
+test "a text tuple BOM is removed only at the start of the document" {
+  let rows = @fga.tuples_from_text(
+    "\u{feff}# header\ndoc:a#read@user:a\u{feff}nne\n",
+  )
+  assert_eq(rows.length(), 1)
+  assert_eq(rows[0].user, "user:a\u{feff}nne")
+}

@@ -138,3 +138,138 @@ test "list reader combines distinct conditional bindings without mutating base" 
   assert_eq(combined.read("document:1", "viewer").length(), 2)
   assert_eq(base.length(), 1)
 }
+
+///|
+test "bulk deletion preserves insertion order across each reader index" {
+  let store = @store.MemoryStore::new()
+  let a1 = tuple("doc:a", "reader", "group:x#member")
+  let b = tuple("doc:b", "reader", "user:b")
+  let a2 = tuple("doc:a", "writer", "user:b")
+  let c = tuple("doc:c", "writer", "user:b")
+  let f = tuple("folder:f", "reader", "user:z")
+  let binding = @fga.Tuple::{
+    ..a1,
+    condition: Some(@fga.TupleCondition::{ name: "label", context: Map([]), }),
+  }
+  let rows = [a1, b, a2, c, f, binding]
+  assert_eq(store.write_all(rows), 6)
+  let earlier_snapshot = store.read_by_user("user:b")
+  assert_eq(store.delete_all([]), 0)
+  assert_eq(
+    store.delete_all([f, a1, f, c, tuple("doc:missing", "reader", "user:b")]),
+    3,
+  )
+  assert_eq(store.delete_all([f, a1, c]), 0)
+  assert_eq(store.all_tuples().map(t => t.key()), [
+    b.key(),
+    a2.key(),
+    binding.key(),
+  ])
+  assert_eq(store.all_objects("doc"), ["doc:a", "doc:b"])
+  assert_eq(store.all_objects("folder"), [])
+  assert_eq(store.all_users(), ["user:b", "group:x#member"])
+  assert_eq(store.read_by_user("user:b").map(t => t.key()), [b.key(), a2.key()])
+  assert_eq(store.read_userset("doc:a", "reader").map(t => t.key()), [
+    binding.key(),
+  ])
+  assert_eq(store.read("doc:c", "writer").length(), 0)
+  assert_eq(earlier_snapshot.length(), 3)
+  assert_eq(store.write_all([a1, c, f, c]), 3)
+  assert_eq(store.all_objects("doc"), ["doc:a", "doc:b", "doc:c"])
+  assert_eq(store.delete_all(rows), 6)
+  assert_eq(store.length(), 0)
+  assert_eq(store.all_objects("doc"), [])
+  assert_eq(store.write_all(rows), 6)
+}
+
+///|
+test "batch delete agrees with individual writes and deletes over repeated rounds" {
+  let batch = @store.MemoryStore::new()
+  let single = @store.MemoryStore::new()
+  let pool = Array::makei(73, fn(i) {
+    tuple(
+      "doc:" + (i % 11).to_string(),
+      "r" + (i % 3).to_string(),
+      "user:" + (i % 7).to_string(),
+    )
+  })
+  for step in 0..<29 {
+    let adds = Array::makei(33, fn(i) {
+      pool[(5 * i + step * 3) % pool.length()]
+    })
+    assert_eq(batch.write_all(adds), single.write_all(adds))
+    let drops = Array::makei(23, fn(i) {
+      pool[(4 * (i % 17) + step * 7) % pool.length()]
+    })
+    let mut expected = 0
+    for t in drops {
+      if single.delete(t) {
+        expected += 1
+      }
+    }
+    assert_eq(batch.delete_all(drops), expected)
+    assert_eq(
+      batch.all_tuples().map(t => t.key()),
+      single.all_tuples().map(t => t.key()),
+    )
+    assert_eq(batch.all_objects("doc"), single.all_objects("doc"))
+    assert_eq(batch.all_users(), single.all_users())
+    for i in 0..<11 {
+      for j in 0..<3 {
+        let obj = "doc:" + i.to_string()
+        let rel = "r" + j.to_string()
+        assert_eq(
+          batch.read(obj, rel).map(t => t.key()),
+          single.read(obj, rel).map(t => t.key()),
+        )
+      }
+    }
+    for i in 0..<7 {
+      let u = "user:" + i.to_string()
+      assert_eq(
+        batch.read_by_user(u).map(t => t.key()),
+        single.read_by_user(u).map(t => t.key()),
+      )
+    }
+  }
+}
+
+///|
+test "single delete stable compaction leaves earlier snapshots untouched" {
+  let store = @store.MemoryStore::new()
+  let first = tuple("doc:a", "viewer", "user:x")
+  let middle = tuple("doc:a", "viewer", "user:y")
+  let last = tuple("doc:a", "viewer", "user:z")
+  let extra = tuple("doc:b", "viewer", "user:y")
+  ignore(store.write_all([first, middle, last, extra]))
+  let snapshot = store.read("doc:a", "viewer")
+  let users = store.read_by_user("user:y")
+  assert_true(store.delete(middle))
+  assert_eq(store.read("doc:a", "viewer").map(t => t.user), ["user:x", "user:z"])
+  assert_eq(store.read_by_user("user:y").map(t => t.object), ["doc:b"])
+  assert_eq(snapshot.map(t => t.user), ["user:x", "user:y", "user:z"])
+  assert_eq(users.map(t => t.object), ["doc:a", "doc:b"])
+  assert_true(store.write(middle))
+  assert_eq(store.read("doc:a", "viewer").map(t => t.user), [
+    "user:x", "user:z", "user:y",
+  ])
+}
+
+///|
+test "userset reads return an isolated ordered projection" {
+  let store = @store.MemoryStore::new()
+  let first = tuple("doc:a", "viewer", "group:first#member")
+  let second = tuple("doc:a", "viewer", "group:second#member")
+  let wildcard = tuple("doc:a", "viewer", "user:*")
+  let user = tuple("doc:a", "viewer", "user:anne")
+  ignore(store.write_all([first, wildcard, user, second]))
+  let usersets = store.read_userset("doc:a", "viewer")
+  assert_eq(usersets.map(t => t.user), [first.user, second.user])
+  usersets.clear()
+  assert_eq(store.read_userset("doc:a", "viewer").map(t => t.user), [
+    first.user,
+    second.user,
+  ])
+  assert_eq(store.read("doc:a", "viewer").length(), 4)
+  assert_eq(store.read_userset("doc:missing", "viewer").length(), 0)
+}
